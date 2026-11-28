@@ -3,4 +3,5 @@ pandas
 scipy
 matplotlib
 yfinance
+tabulate
 pytest

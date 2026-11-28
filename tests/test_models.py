@@ -49,3 +49,44 @@ def test_no_look_ahead():
     pd.testing.assert_frame_equal(f_orig[until_k], f_shock[until_k])
     # ...but it must affect the forecast for the next day
     assert f_shock.loc[r.index[k + 1], "VaR"] > f_orig.loc[r.index[k + 1], "VaR"]
+
+
+# --- models added in milestone 2 ---------------------------------------------------------
+from riskengine import models as m  # noqa: E402
+from riskengine.garch import rolling_garch  # noqa: E402
+
+
+def test_historical_var_matches_manual_quantile():
+    r = _normal_returns(n=300)
+    f = m.historical_var_es(r, alpha=0.95, window=252)
+    day = r.index[252]
+    losses = 1.0 - np.exp(r.iloc[:252].to_numpy())
+    k = int(np.floor(252 * 0.05)) + 1          # 13th largest loss
+    assert f.loc[day, "VaR"] == pytest.approx(np.sort(losses)[::-1][k - 1])
+    assert f.loc[day, "ES"] == pytest.approx(np.sort(losses)[::-1][:k].mean())
+
+
+def test_ewma_reacts_to_a_shock_on_the_next_day_only():
+    r = _normal_returns(n=400)
+    shocked = r.copy()
+    shocked.iloc[300] = -0.08
+    f0, f1 = m.ewma_var_es(r), m.ewma_var_es(shocked)
+    assert f0.loc[r.index[300], "VaR"] == pytest.approx(f1.loc[r.index[300], "VaR"])
+    assert f1.loc[r.index[301], "VaR"] > 2 * f0.loc[r.index[301], "VaR"]
+
+
+def test_gpd_var_es_ordering():
+    rng = np.random.default_rng(5)
+    z = rng.standard_t(4, 5000) / np.sqrt(2)
+    tail = m.gpd_tail(z, 0.90)
+    v99, e99 = m.gpd_var_es(0.99, *tail)
+    v95, _ = m.gpd_var_es(0.95, *tail)
+    assert e99 > v99 > v95 > tail[0]          # ES > VaR, higher level -> higher VaR, above threshold
+
+
+def test_all_garch_models_produce_sensible_forecasts():
+    r = _normal_returns(n=1150, seed=2)
+    rg = rolling_garch(r, window=1000, refit_every=50)
+    for f in [m.garch_var_es(rg, 0.99), m.fhs_var_es(rg, 0.99), m.garch_evt_var_es(rg, 0.99)]:
+        assert len(f) == 150
+        assert (f["ES"] >= f["VaR"]).all() and (f["VaR"] > 0).all()
