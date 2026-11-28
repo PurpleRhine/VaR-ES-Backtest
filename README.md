@@ -3,9 +3,12 @@
 **Which Value-at-Risk / Expected Shortfall model would have survived a genuine out-of-sample test
 through the dot-com bust, the financial crisis, COVID-19 and 2022?**
 
-A market-risk engine in Python that forecasts tomorrow's VaR and ES with seven models, using only
+A market-risk engine in Python that forecasts tomorrow's VaR and ES with eight models, using only
 data available today, and backtests every forecast against the loss that actually occurred:
 25 years of S&P 500 data, 6,270 daily forecasts per model, four statistical backtests.
+Seven models learn from past returns; the eighth uses the option market's own forecast (the VIX),
+which links this project to its companion repo
+[derivatives-pricing](https://github.com/PurpleRhine/derivatives-pricing).
 
 ![Gaussian vs. GARCH-EVT 99% VaR in the 2008 and 2020 crises](figures/crisis_zoom_var99.png)
 
@@ -20,11 +23,15 @@ data available today, and backtests every forecast against the loss that actuall
    an extreme-value tail (GARCH-EVT) brings the 99% exceedance rate down to 1.23% and 1.07%.
 3. **At the regulatory 97.5% ES level, filtered HS and GARCH-EVT pass every test**: correct
    exceedance rate, independent exceedances and the Acerbi–Székely ES test.
-4. **No model passes everything at 99%.** GARCH-EVT hits the target rate (Kupiec p = 0.59),
-   passes the ES test and never enters the Basel red zone, but its exceedances still cluster on
-   consecutive crash days (Christoffersen p = 0.006). Crashes like 2008 and 2020 move faster than
-   a daily volatility model can adapt.
-5. **For an option position, the estimation window matters more than the Greeks.** Even exact
+4. **No model that learns only from past returns passes everything at 99%.** GARCH-EVT hits the
+   target rate (Kupiec p = 0.59), passes the ES test and never enters the Basel red zone, but its
+   exceedances still cluster on consecutive crash days (Christoffersen p = 0.006). Crashes like
+   2008 and 2020 move faster than a daily volatility model can adapt.
+5. **The option market's forecast passes at 99% - but it is expensive insurance.** A VaR built
+   from nothing but the previous day's VIX passes all tests at 99% (0.77% exceedances, no
+   clustering, conservative ES). At 95% it is far too cautious (3.0% instead of 5%), because the
+   VIX contains the variance risk premium: it exceeded realised volatility on 83% of days.
+6. **For an option position, the estimation window matters more than the Greeks.** Even exact
    full revaluation fails in stress periods when it uses unscaled historical scenarios. Scaling the
    scenarios by the current implied volatility fixes this (see *Option-book risk* below).
 
@@ -41,6 +48,7 @@ data available today, and backtests every forecast against the loss that actuall
 | GARCH(1,1), Student-t | 102 | 1.63 % | 4.8e-06 | 0.032 | −0.75 | 2 % |
 | **Filtered historical simulation** | 77 | **1.23 %** | 0.080 | 0.017 | **−0.27** | 4 % |
 | **GARCH-EVT** | 67 | **1.07 %** | **0.589** | 0.006 | **−0.11** | **0 %** |
+| **VIX-implied** (option market) | 48 | **0.77 %** | 0.052 | **0.057** | +0.16 | **0 %** |
 
 Z2 is the Acerbi–Székely (2014) ES statistic: 0 is perfect, below about −0.70 the ES is rejected at
 the 5% level. Full results for 95%, 97.5% and 99% are in [`results/backtest_summary.csv`](results/backtest_summary.csv).
@@ -63,6 +71,48 @@ the 5% level. Full results for 95%, 97.5% and 99% are in [`results/backtest_summ
 * **Volatility:** volatility clusters in crises; a shock decays over weeks, not days.
 * **Basel traffic light:** share of rolling 250-day windows with 0–4 (green), 5–9 (yellow) or
   10+ (red) exceedances of the 99% VaR.
+
+## Connection to option markets: risk-neutral (Q) vs. historical (P) forecasts
+
+The seven historical models estimate tomorrow's risk from past returns (the real-world measure P).
+Option prices contain a second, forward-looking forecast (the risk-neutral measure Q): the VIX is
+the 30-day implied volatility of S&P 500 options. The companion repo
+[derivatives-pricing](https://github.com/PurpleRhine/derivatives-pricing) extracts the full
+risk-neutral distribution from SPX options and shows that the market prices a much fatter left
+tail than the normal distribution; here the same information is used as a VaR model.
+
+![Implied vs. forecast vs. realised volatility](figures/implied_vs_realised_vol.png)
+
+*Top: the VIX (Q), the GARCH forecast from past returns (P) and the volatility actually realised
+over the next 21 days. Bottom: the VIX was above realised volatility on 83% of days - the variance
+risk premium that option sellers earn (in the companion repo, selling delta-hedged one-month calls
+at the VIX earned 45 bp per month). Only at the start of crashes (2008, 2020, 2025) was realised
+volatility higher than anyone expected.*
+
+| VIX-implied VaR | 95 % | 97.5 % | 99 % |
+|:--|--:|--:|--:|
+| Exceedance rate (target) | 3.05 % (5 %) | 1.56 % (2.5 %) | 0.77 % (1 %) |
+| Kupiec p | 2e-14 | 3e-07 | 0.052 |
+| Christoffersen p | 0.62 | 0.09 | 0.057 |
+| ES test Z2 | +0.36 | +0.33 | +0.16 |
+
+*The market's forecast is too cautious in the body of the distribution but right in the far tail:
+the risk premium inflates moderate quantiles, while extreme losses really are as likely as option
+buyers fear. A positive Z2 means the ES is conservative, never too low.*
+
+![Rolling one-year exceedance rate](figures/rolling_exceedance_rate.png)
+
+*When do models fail? The Gaussian and historical-simulation VaR breach the Basel red zone (more
+than 4% exceedances in 250 days) in every crisis because they react slowly; GARCH-EVT and the
+VIX-implied model also see more exceedances in 2008 and 2020, but never enter the red zone.*
+
+![Forecast loss distributions on two crash days](figures/crash_day_forecasts.png)
+
+*What each model expected the evening before two of the worst days of the sample. On 15 October 2008
+(loss USD 90k on USD 1m) and 16 March 2020 (USD 120k), the Gaussian model with one year of history
+still expected a calm market. GARCH, the VIX and the filtered scenarios had already widened the
+distribution after the first shocks: the realised losses are extreme for all of them, but no longer
+impossible.*
 
 ## Option-book risk
 
@@ -121,6 +171,7 @@ approximate, distribution-robust value reported in their paper.
 - [x] Gaussian, EWMA, historical simulation, GARCH-normal, GARCH-t, filtered HS, GARCH-EVT
 - [x] Kupiec, Christoffersen, Acerbi–Székely, Basel traffic light
 - [x] Option-book risk: delta-normal vs. delta-gamma-vega vs. full revaluation
+- [x] Market-implied VaR from the VIX and implied vs. realised volatility
 - [ ] Survivorship-bias-free US equity portfolio with Sharadar data (needs a data licence key)
 
 ## Project structure
@@ -130,7 +181,7 @@ src/riskengine/
     data.py       download and load prices (Yahoo Finance)
     returns.py    log-returns and loss operator
     garch.py      GARCH(1,1) maximum likelihood, rolling out-of-sample filtering
-    models.py     the seven VaR/ES models
+    models.py     the eight VaR/ES models (seven historical, one VIX-implied)
     backtest.py   Kupiec, Christoffersen, Acerbi-Szekely, Basel traffic light
     options.py    Black-Scholes, Greeks and option VaR methods
     plotting.py   shared style and all figures
@@ -138,7 +189,7 @@ scripts/
     run_model_comparison.py   all models, all backtests, README figures and tables
     run_option_risk.py        option-book study
     run_gaussian_backtest.py  minimal pipeline with the baseline model
-tests/            24 pytest tests: formulas, parameter recovery, no look-ahead, test statistics
+tests/            25 pytest tests: formulas, parameter recovery, no look-ahead, test statistics
 results/          generated tables
 figures/          generated figures
 ```

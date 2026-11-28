@@ -199,3 +199,27 @@ def garch_evt_var_es(
     var = position_value * (1.0 - np.exp(mu - sigma * var_z[blocks]))
     es = position_value * (1.0 - np.exp(mu - sigma * es_z[blocks]))
     return _frame(f.index, var, es)
+
+
+# --------------------------------------------------------------------------------------
+# Market-implied model: the option market's own volatility forecast
+# --------------------------------------------------------------------------------------
+
+
+def implied_vol_var_es(
+    returns: pd.Series, vix: pd.Series, alpha: float = 0.99, position_value: float = 1.0
+) -> pd.DataFrame:
+    """VaR/ES from the VIX: normal returns with the volatility the option market expects.
+
+    The VIX is the 30-day implied volatility of S&P 500 options in % per year. It is a
+    risk-neutral (Q) forecast: it is read off option prices instead of being estimated from
+    past returns (P). Daily volatility for day t: sigma_t = VIX_{t-1} / 100 / sqrt(252),
+    i.e. the VIX at the previous close - known before day t starts. Mean return 0.
+
+    Because the VIX contains the variance risk premium (option buyers pay for protection),
+    this model is expected to be conservative: its VaR is usually too high in calm periods.
+    """
+    vix_prev = vix.reindex(returns.index).ffill().shift(1)          # VIX of the previous trading day
+    sigma = vix_prev / 100 / np.sqrt(252)
+    var, es = _gaussian_loss_var_es(0.0, sigma, alpha, position_value)
+    return _frame(returns.index, var, es)

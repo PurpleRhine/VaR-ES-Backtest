@@ -90,3 +90,15 @@ def test_all_garch_models_produce_sensible_forecasts():
     for f in [m.garch_var_es(rg, 0.99), m.fhs_var_es(rg, 0.99), m.garch_evt_var_es(rg, 0.99)]:
         assert len(f) == 150
         assert (f["ES"] >= f["VaR"]).all() and (f["VaR"] > 0).all()
+
+
+def test_vix_model_uses_previous_day_and_matches_normal_quantile():
+    r = _normal_returns(n=50)
+    vix = pd.Series(20.0, index=r.index)
+    vix.iloc[30] = 80.0                                     # a VIX spike on day 30
+    f = m.implied_vol_var_es(r, vix, alpha=0.99)
+    sigma = 0.20 / np.sqrt(252)
+    assert f.iloc[0]["VaR"] == pytest.approx(1 - np.exp(-sigma * norm.ppf(0.99)))
+    # the spike on day 30 is only used for the forecast of day 31 (no look-ahead)
+    assert f.loc[r.index[30], "VaR"] == pytest.approx(f.iloc[0]["VaR"])
+    assert f.loc[r.index[31], "VaR"] > 3 * f.iloc[0]["VaR"]

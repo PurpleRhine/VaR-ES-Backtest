@@ -92,6 +92,7 @@ MODEL_COLORS = {
     "GARCH-t": "#42a5f5",
     "Filtered HS": "#1f5f99",
     "GARCH-EVT": "#e08a1e",
+    "VIX-implied": "#c62828",
 }
 STATUS_COLORS = {"pass": "#b7dfb9", "partial": "#ffe0a3", "fail": "#f4b4b0"}
 
